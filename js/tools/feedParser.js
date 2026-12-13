@@ -405,7 +405,8 @@ class FeedParser { /*exported FeedParser*/
     let itemList = [];
     let itemText = FeedParser._getNextItem(feedText, '---', tagItem); // use a fake id to start
     for (let i = 0; i < itemNumber; i++) {
-      let item = DefaultValues.getDefaultItem(null);
+      try {
+     let item = DefaultValues.getDefaultItem(null);
       let itemIdRaw = FeedParser._getItemId(itemText);
       item.text = itemText;
       item.id = Compute.hashCode(itemIdRaw);
@@ -427,6 +428,10 @@ class FeedParser { /*exported FeedParser*/
       }
       itemList.push(item);
       itemText = FeedParser._getNextItem(feedText, itemIdRaw, tagItem);
+      }
+      catch (e) {
+        console.error(e);
+      }
     }
     return itemList;
   }

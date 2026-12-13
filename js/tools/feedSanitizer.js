@@ -66,12 +66,10 @@ class FeedSanitizer { /*exported FeedSanitizer*/
     if (!trimmed) { return ''; }
     if (trimmed === '#') { return trimmed; }
 
-    // Decode HTML entities without building real DOM nodes (a <textarea>
-    // is a raw-text element - setting innerHTML only decodes entities and
-    // never parses child elements, so no image/script side effects fire).
-    var ta = document.createElement('textarea');
-    ta.innerHTML = trimmed;
-    var decoded = (ta.value || '').trim();
+    // Decode HTML entities in a detached document. It is never inserted into
+    // the page, so parsed markup cannot execute or affect the extension UI.
+    var parsedDocument = new DOMParser().parseFromString(trimmed, 'text/html');
+    var decoded = (parsedDocument.body.textContent || '').trim();
     if (!decoded) { return ''; }
 
     // Normalize: remove all whitespace including Unicode variants and control characters

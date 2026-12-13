@@ -31,11 +31,14 @@ class BackgroundManager {
       let windowInfo = await browser.windows.getCurrent({ populate: true });
       this._windowId = windowInfo.id;
       browser.windows.onFocusChanged.addListener((windowId) => { this._windowOnFocused_event(windowId); });
+      /*
       if (browser.runtime.getManifest().manifest_version >= 3) {
         browser.action.onClicked.addListener((e) => { this._toggleDropFeedsPanel_async(e); });
       } else {
         browser.browserAction.onClicked.addListener((e) => { this._toggleDropFeedsPanel_async(e); });
       }
+      */
+      Actions.browserActiononClickedAddListener((e) => { this._toggleDropFeedsPanel_async(e); });
       this.keepMeAlive();
 
       // Listen for feed update lock status changes

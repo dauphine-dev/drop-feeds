@@ -7,21 +7,29 @@ class WorkerPool { /* exported WorkerPool*/
     this._workerList = [];
     this._workList = [];
     this._disposed = false;
+    this._workTimeoutMilliseconds = 15000;
   }
 
   async init_async() {
     for (let i = 0; i < this._size; ++i) {
-      this._workerList.push(new Worker(this._workerUrl));
+      this._workerList.push(this._createWorker());
     }
     let self = this;
     this._workerList.push = function () { let result = Array.prototype.push.apply(this, arguments); self._onWorkerListHasChanged_event({ method: 'push', array: result }); return result; };
     this._workList.push = function () { let result = Array.prototype.push.apply(this, arguments); self._onWorkListHasChanged_event({ method: 'push', array: result }); return result; };
   }
 
-  queueWork(workParamArray, onComplete) {
-    if (this._disposed) { return; }
-    let work = { paramArray: workParamArray, onComplete: onComplete };
+  queueWork(workParamArray, onComplete, onError) {
+    if (this._disposed) {
+      if (onError) { onError(new Error('Worker pool is disposed')); }
+      return;
+    }
+    let work = { paramArray: workParamArray, onComplete: onComplete, onError: onError };
     this._workList.push(work);
+  }
+
+  _createWorker() {
+    return new Worker(this._workerUrl);
   }
 
   async _onWorkerListHasChanged_event() {
@@ -47,16 +55,42 @@ class WorkerPool { /* exported WorkerPool*/
   }
 
   _startWork(worker, work) {
-    let onCompleteListener1 = ((e) => { work.onComplete(e); });
-    let onCompleteListener2 = (() => {
+    let completed = false;
+    let timeoutId = null;
+    const cleanup = () => {
+      clearTimeout(timeoutId);
+      worker.removeEventListener('message', onMessage);
+      worker.removeEventListener('error', onError);
+      worker.removeEventListener('messageerror', onError);
+    };
+    const finish = (callback, reuseWorker) => {
+      if (completed) { return; }
+      completed = true;
+      cleanup();
+      callback();
       if (this._disposed) { return; }
-      worker.removeEventListener('message', onCompleteListener1);
-      worker.removeEventListener('message', onCompleteListener2);
-      this._workerList.push(worker);
-    });
-    worker.addEventListener('message', onCompleteListener1);
-    worker.addEventListener('message', onCompleteListener2);
-    worker.postMessage(work.paramArray);
+      if (reuseWorker) {
+        this._workerList.push(worker);
+      } else {
+        worker.terminate();
+        this._workerList.push(this._createWorker());
+      }
+    };
+    const onMessage = (e) => { finish(() => { work.onComplete(e); }, true); };
+    const onError = (e) => {
+      finish(() => {
+        if (work.onError) { work.onError(e); }
+      }, false);
+    };
+    timeoutId = setTimeout(() => { onError(new Error('Worker task timed out')); }, this._workTimeoutMilliseconds);
+    worker.addEventListener('message', onMessage);
+    worker.addEventListener('error', onError);
+    worker.addEventListener('messageerror', onError);
+    try {
+      worker.postMessage(work.paramArray);
+    } catch (e) {
+      onError(e);
+    }
   }
 }
 
@@ -70,10 +104,10 @@ class WorkerReplace {  /*exported WorkerReplace*/
   }
 
   async replace_async(str, regexpOrSubstr, newSubstr) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       this._workerPool.queueWork([str, regexpOrSubstr, newSubstr], (e) => {
         resolve(e.data);
-      });
+      }, reject);
     });
   }
 }

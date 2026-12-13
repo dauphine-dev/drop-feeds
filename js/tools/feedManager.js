@@ -11,6 +11,7 @@ class FeedManager { /*exported FeedManager*/
     this._showFeedUpdatePopup = DefaultValues.showFeedUpdatePopup;
     this._renderFeed = DefaultValues.renderFeeds;
     this._feedProcessingInProgress = false;
+    this._feedCustomProcessingInProgress = false;
     this._feedsToProcessList = [];
     this._feedsToProcessCounter = 0;
     this._unifiedChannelTitle = '';
@@ -27,6 +28,7 @@ class FeedManager { /*exported FeedManager*/
     this._customMode = false;
     this._customMilliseconds = 999999999999;
     this._customAutoUpdateInterval = undefined;
+    this._customAutoUpdateGeneration = 0;
     this._customFeedsToProcessList = [];
     this._customFeedsProcessedList = [];
     this._customPreparingList = false;
@@ -621,6 +623,7 @@ class FeedManager { /*exported FeedManager*/
     this._autoUpdateInterval = undefined;
     clearInterval(this._customAutoUpdateInterval);
     this._customAutoUpdateInterval = undefined;
+    this._customAutoUpdateGeneration++;
   }
 
   feedUIStatusHasChanged(feed) {
@@ -655,26 +658,47 @@ class FeedManager { /*exported FeedManager*/
   }
 
   async _setCustomAutoUpdateInterval_async() {
+    const generation = ++this._customAutoUpdateGeneration;
     clearInterval(this._customAutoUpdateInterval);
-    if (this._customMode) {
-      this._customAutoUpdateInterval = setInterval(() => { this._customAutomaticFeedUpdate_async(); }, this._customMilliseconds);
-    }
+    if (!this._customMode) { return; }
+
+    const scheduleNextUpdate = () => {
+      if (!this._customMode || generation !== this._customAutoUpdateGeneration) { return; }
+      this._customAutoUpdateInterval = setTimeout(async () => {
+        await this._customAutomaticFeedUpdate_async();
+        scheduleNextUpdate();
+      }, this._customMilliseconds);
+    };
+    scheduleNextUpdate();
   }
 
   async _customAutomaticFeedUpdate_async() {
     if (this._feedProcessingInProgress) { return; }
-    let feeds = this._customFeedsToProcessList.filter(fd => !this._customFeedsProcessedList.includes(fd._storedFeed.id));
-    if (!feeds[0]) {
-      this._customFeedsProcessedList = [];
-      feeds = this._customFeedsToProcessList.filter(fd => !this._customFeedsProcessedList.includes(fd._storedFeed.id));
-    }
-    //console.log('feeds[0]:', feeds[0]);
-    if (feeds[0]) {
-      await LocalStorageManager.setValue_async('customFeedsProcessedList', this._customFeedsProcessedList);
-      if (feeds[0]._storedFeed) {
-        this._customFeedsProcessedList.push(feeds[0]._storedFeed.id);
+    if (this._feedCustomProcessingInProgress) { return; }
+    this._feedCustomProcessingInProgress = true;
+    try {
+      const lockAcquired = await this._acquireLock_async();
+      if (!lockAcquired) { return; }
+
+      this._customFeedsProcessedList = await LocalStorageManager.getValue_async('customFeedsProcessedList', []);
+      let feeds = this._customFeedsToProcessList.filter(fd => !this._customFeedsProcessedList.includes(fd._storedFeed.id));
+      if (!feeds[0]) {
+        this._customFeedsProcessedList = [];
+        feeds = this._customFeedsToProcessList.filter(fd => !this._customFeedsProcessedList.includes(fd._storedFeed.id));
       }
-      FeedManager._feedsUpdate_async(feeds[0], true);
+      //console.log('feeds[0]:', feeds[0]);
+      if (feeds[0]) {
+        if (feeds[0]._storedFeed) {
+          this._customFeedsProcessedList.push(feeds[0]._storedFeed.id);
+        }
+        await LocalStorageManager.setValue_async('customFeedsProcessedList', this._customFeedsProcessedList);
+        await FeedManager._feedsUpdate_async(feeds[0], true);
+      }
+    }
+    catch(e) { console.error(e); }
+    finally {
+      await this._releaseLock();
+      this._feedCustomProcessingInProgress = false;
     }
   }
 
