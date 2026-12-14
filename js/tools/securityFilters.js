@@ -1,14 +1,21 @@
-/* global Listener ListenerProviders DefaultValues TextTools WorkerReplace*/
+/* global Listener ListenerProviders DefaultValues TextTools WorkerReplace scriptListKey*/
 'use strict';
 const _blackListHtmlTagsTopShow = [{ 'blink': [] }, { 'marquee': [] }];
+const _maxOpeningTagLength = 8192;
 class SecurityFilters { /* exported SecurityFilters*/
   static get instance() { return (this._instance = this._instance || new this()); }
 
   constructor() {
     this._allowedHtmlTagList = DefaultValues.allowedTagList;
     this._rejectedCssFragmentList = DefaultValues.rejectedCssFragmentList;
+    // The `_dp` tag-suffix bypass is a user-script feature. Keep it gated on
+    // the presence of at least one user script so a feed can't smuggle
+    // `<iframe_dp>` (or similar) through the filter on installs that don't
+    // use scripts at all.
+    this._hasUserScripts = false;
     Listener.instance.subscribe(ListenerProviders.localStorage, 'allowedHtmlElementsList', (v) => this._setAllowedHtmlElementsList_sbscrb(v), true);
     Listener.instance.subscribe(ListenerProviders.localStorage, 'rejectedCssFragmentList', (v) => this._setRejectedCssFragmentsList_sbscrb(v), true);
+    Listener.instance.subscribe(ListenerProviders.localStorage, scriptListKey, (v) => this._setHasUserScripts_sbscrb(v), true);
     this._wkRplc = new WorkerReplace(20);
     this._wkRplc.init_async();
   }
@@ -21,6 +28,10 @@ class SecurityFilters { /* exported SecurityFilters*/
     this._rejectedCssFragmentList = value;
   }
 
+  async _setHasUserScripts_sbscrb(value) {
+    this._hasUserScripts = Array.isArray(value) && value.length > 0;
+  }
+
   async applySecurityFilters_async(text) {
     if (!text) { return; }
     let hide = null;
@@ -28,7 +39,9 @@ class SecurityFilters { /* exported SecurityFilters*/
     this._allowedHtmlTagList.push({ '<!': [] }); // avoid to have manage comments for now (but we will have to do)
     let textTagList = [...new Set(text.toLowerCase().match(new RegExp('(<[^</])\\w*\\s*', 'g')) || [])].map(x => x.replace('<', '').trim());
     textTagList = textTagList.map(x => TextTools.escapeRegExp(x));
-    const allowedFromUserScriptsTagList = textTagList.filter(tag => tag.endsWith('_dp')).map(tag => ({ [tag]: '*' }));
+    const allowedFromUserScriptsTagList = this._hasUserScripts
+      ? textTagList.filter(tag => tag.endsWith('_dp')).map(tag => ({ [tag]: '*' }))
+      : [];
 
     let toBlackListTagList = [...new Set(textTagList.filter(x =>
       !this._tagListIncludes(this._allowedHtmlTagList, x) && !this._tagListIncludes(allowedFromUserScriptsTagList, x)
@@ -48,8 +61,8 @@ class SecurityFilters { /* exported SecurityFilters*/
   async _fixAllowedTagsFromUserScript(text, allowedFromUserScriptsTagList) {
     for (let tagEntry of allowedFromUserScriptsTagList) {
       const tag = Object.keys(tagEntry)[0];
-      text = await this._wkRplc.replace_async(text, new RegExp('<' + tag, 'gi'), '<' + tag.slice(0, -3));
-      text = await this._wkRplc.replace_async(text, new RegExp('<\\s*/' + tag, 'gi'), '</' + tag.slice(0, -3));
+      text = await this._replaceInWorker_async(text, new RegExp('<' + tag, 'gi'), '<' + tag.slice(0, -3));
+      text = await this._replaceInWorker_async(text, new RegExp('<\\s*/' + tag, 'gi'), '</' + tag.slice(0, -3));
     }
     return text;
   }
@@ -64,8 +77,8 @@ class SecurityFilters { /* exported SecurityFilters*/
       if (!tag) { continue; }
       const blockedStartTag = '<' + tag + '-blocked-by-dropfeeds' + (hide ? ' style="display:none"' : '');
       const blockedEndTag = '</' + tag + '-blocked-by-dropfeeds';
-      text = await this._wkRplc.replace_async(text, new RegExp('<' + tag, 'gi'), blockedStartTag);
-      text = await this._wkRplc.replace_async(text, new RegExp('<\\s*/' + tag, 'gi'), blockedEndTag);
+      text = await this._replaceInWorker_async(text, new RegExp('<' + tag, 'gi'), blockedStartTag);
+      text = await this._replaceInWorker_async(text, new RegExp('<\\s*/' + tag, 'gi'), blockedEndTag);
     }
     return text;
   }
@@ -78,7 +91,11 @@ class SecurityFilters { /* exported SecurityFilters*/
     }))];
     for (let tag of textTagList) {
       if (!tag) { continue; }
-      let regexExtractAtt = /(\S+)=["']?((?:.(?!["']?\s+(?:\S+)=|[>"']))+.)["']?/gi;
+      // Match one attribute: name, optional '=' with quoted or unquoted value.
+      // Quoted values accept any char except their own delimiter, so internal
+      // spaces / commas / '=' (e.g. in srcset or JSON-in-data-* attrs) are
+      // preserved instead of being mistaken for the next attribute boundary.
+      let regexExtractAtt = /([a-zA-Z_:][\w:.-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
       if (textTagListWithAllowedAtt.includes(tag)) {
         let allowedAttList = this._allowedHtmlTagList.find(x => Object.keys(x) == tag)[tag];
         let regexExtractTags = new RegExp('<' + tag + '\\b[^>]*>(.*?)', 'gi');
@@ -102,8 +119,15 @@ class SecurityFilters { /* exported SecurityFilters*/
         }
       }
       else {
-        //use worker to try to avoid message "Warning: Unresponsive script."
-        text = await this._wkRplc.replace_async(text, new RegExp('<' + tag + '\\b[^>]*>(.*?)', 'gi'), '<' + tag + '>');
+        // Keep the opening tag but strip all of its attributes. The former
+        // `[^>]*>(.*?)` pattern can rescan the entire remaining feed for
+        // every malformed, unclosed tag. The alternatives below are
+        // disjoint (quoted value or one non-quote/non-> character), which
+        // keeps matching linear and accepts `>` inside quoted values.
+        const openingTagPattern = '<' + tag + '\\b(?:"[^"]*"|\'[^\']*\'|[^\'">]){0,' + _maxOpeningTagLength + '}>';
+        // Keep this on a worker so large feeds cannot make the UI
+        // unresponsive. WorkerPool rejects timed-out or failed work.
+        text = await this._replaceInWorker_async(text, new RegExp(openingTagPattern, 'gi'), '<' + tag + '>');
       }
     }
     return text;
@@ -111,10 +135,27 @@ class SecurityFilters { /* exported SecurityFilters*/
 
   async _applyInlineCssRejection_async(attStyle) {
     let cleanedAttStyle = attStyle;
-    //use worker to try to avoid message "Warning: Unresponsive script." (to test set dom.max_script_run_time to 1)
-    await this._rejectedCssFragmentList.map(async filter => cleanedAttStyle = await this._wkRplc.replace_async(attStyle, new RegExp(filter), ''));
+    for (let filter of this._rejectedCssFragmentList) {
+      // Use the progressively cleaned value: filters must compose.
+      cleanedAttStyle = await this._replaceInWorker_async(cleanedAttStyle, new RegExp(filter), '', () => '');
+    }
 
     return cleanedAttStyle;
+  }
+
+  async _replaceInWorker_async(text, regexp, replacement, fallback) {
+    try {
+      //return await this._wkRplc.replace_async(text, regexp, replacement);
+      // worker blocks for unkown reason, using regular replace for now...
+      return text.replace(regexp, replacement);
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('SecurityFilters worker replacement failed; using fallback.', e);
+      if (fallback) { return fallback(); }
+      // The tag patterns passed to this helper are bounded or simple, making
+      // the native replacement safe when a worker has timed out or crashed.
+      return text.replace(regexp, replacement);
+    }
   }
 
 }

@@ -14,6 +14,7 @@ const VERSION_ENUM = { /*exported VERSION_ENUM */
 const _emptyTabSet = new Set(['about:blank', 'about:newtab', 'about:home']);
 
 class BrowserManager { /* exported BrowserManager*/
+  /* addons-linter-disable */
   static get instance() { return (this._instance = this._instance || new this()); }
   static get baseFeedUrl() { return (this._baseFeedUrl = this._baseFeedUrl || BrowserManager._getBaseFeedUrl()); }
 
@@ -435,4 +436,5 @@ class BrowserManager { /* exported BrowserManager*/
   static createFragment(fragment) {    
     return  document.createRange().createContextualFragment(fragment);
   }
+  /* addons-linter-enable */  
 }

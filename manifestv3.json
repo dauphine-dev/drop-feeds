@@ -3,87 +3,97 @@
   "default_locale": "en",
   "name": "Drop feeds",
   "description": "__MSG_manExtensionDescription__",
-  "version": "1.0.17.200000003",
+  "version": "1.1.1.103",
   "browser_specific_settings": {
     "gecko": {
       "id": "{42d52ade-6923-4f20-92d1-8db031269cc6}",
-      "strict_min_version": "109.0"
-    }
-  },  
-  "icons": {
-    "32": "themes/_templates/img/drop-feeds-32.png",
-    "48": "themes/_templates/img/drop-feeds-48.png",
-    "64": "themes/_templates/img/drop-feeds-64.png",
-    "96": "themes/_templates/img/drop-feeds-96.png"
-  },
-  "sidebar_action": {
-    "default_icon": "themes/_templates/img/drop-feeds-64.png",
-    "default_title": "Drop Feeds",
-    "default_panel": "html/sidebar.html"
-  },
-  "commands": {
-    "_execute_sidebar_action": {
-      "suggested_key": {
-        "default": "Ctrl+Shift+U"
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
       }
-    }
-  },
-  "action": {
-    "browser_style": false,
-    "default_icon": {
-      "64": "themes/_templates/img/drop-feeds-64.png"
-    }
-  },
-  "page_action": {
-    "browser_style": false,
-    "default_icon": "themes/legacy/img/subscribe-go.png",
-    "default_title": "__MSG_manPageActionDefaultTitle__",
-    "default_popup": "html/feedList.html"
-  },
-  "background": {
-    "scripts": [
-      "js/independent/background.js"
-    ]
-  },
-  "content_scripts": [
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "js/independent/content-script.js"
-      ],
-      "run_at": "document_end"
-    }
-  ],
-  "options_ui": {
-    "page": "html/options.html",
-    "browser_style": false
-  },
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "resources/highlighters/javascript.json"
-      ],
-      "matches": [
-        "<all_urls>"
+    },
+    "icons": {
+      "32": "themes/_templates/img/drop-feeds-32.png",
+      "48": "themes/_templates/img/drop-feeds-48.png",
+      "64": "themes/_templates/img/drop-feeds-64.png",
+      "96": "themes/_templates/img/drop-feeds-96.png"
+    },
+    "sidebar_action": {
+      "default_icon": "themes/_templates/img/drop-feeds-64.png",
+      "default_title": "Drop Feeds",
+      "default_panel": "html/sidebar.html"
+    },
+    "commands": {
+      "_execute_sidebar_action": {
+        "suggested_key": {
+          "default": "Ctrl+Shift+U"
+        }
+      }
+    },
+    "action": {
+      "browser_style": false,
+      "default_icon": {
+        "64": "themes/_templates/img/drop-feeds-64.png"
+      }
+    },
+    "page_action": {
+      "browser_style": false,
+      "default_icon": "themes/legacy/img/subscribe-go.png",
+      "default_title": "__MSG_manPageActionDefaultTitle__",
+      "default_popup": "html/feedList.html"
+    },
+    "background": {
+      "scripts": [
+        "js/tools/errorHandler.js",
+        "js/tools/feedUpdateLockManager.js",
+        "js/tools/actionsv3.js",
+        "js/independent/background.js"
       ]
-    }
-  ],
-  "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self';"
-  },
-  "host_permissions": ["<all_urls>"],  
-  "permissions": [
-    "bookmarks",
-    "contextMenus",
-    "downloads",
-    "history",
-    "menus",
-    "notifications",
-    "storage",
-    "tabs",
-    "webNavigation",
-    "webRequest"
-  ]
+    },
+    "content_scripts": [
+      {
+        "matches": [
+          "<all_urls>"
+        ],
+        "js": [
+          "js/independent/content-script.js"
+        ],
+        "run_at": "document_end"
+      }
+    ],
+    "options_ui": {
+      "page": "html/options.html",
+      "browser_style": false
+    },
+    "web_accessible_resources": [
+      {
+        "resources": [
+          "resources/highlighters/javascript.json"
+        ],
+        "matches": [
+          "<all_urls>"
+        ]
+      }
+    ],
+    "content_security_policy": {
+      "extension_pages": "script-src 'self'; object-src 'self';"
+    },
+    "host_permissions": [
+      "<all_urls>"
+    ],
+    "permissions": [
+      "bookmarks",
+      "contextMenus",
+      "downloads",
+      "history",
+      "menus",
+      "notifications",
+      "storage",
+      "tabs",
+      "webNavigation",
+      "webRequest"
+    ]
+  }
 }
